@@ -1,26 +1,17 @@
-// ================== CONFIGURACIÓN ==================
-// Dirección del backend Spring Boot
-const API_URL = "http://localhost:8080/api";
-
 // ================== ELEMENTOS ==================
 const lista = document.getElementById("listaBarberias");
 const estado = document.getElementById("estado");
 const contador = document.getElementById("contador");
 const selZona = document.getElementById("filtroZona");
 const selServicio = document.getElementById("filtroServicio");
+const destacadas = document.getElementById("barberiasDestacadas");
 
-// ================== UTILIDADES ==================
+let ultimaBusqueda = 0;
 
-// Evita que texto con símbolos < > se interprete como HTML
-function esc(texto) {
-  const d = document.createElement("div");
-  d.textContent = texto ?? "";
-  return d.innerHTML;
-}
+// ================== CONSULTAS ==================
 
-// Petición GET al backend
 async function pedir(ruta) {
-  const r = await fetch(API_URL + ruta);
+  const r = await fetch(AUTH_API + ruta);
 
   if (!r.ok) {
     throw new Error("Error " + r.status + " en " + ruta);
@@ -29,14 +20,23 @@ async function pedir(ruta) {
   return r.json();
 }
 
-function mostrarEstado(mensaje, esError = false) {
-  estado.textContent = mensaje;
-  estado.classList.toggle("error", esError);
-  estado.classList.remove("d-none");
+async function serviciosDe(barberiaId) {
+  const servicios = await pedir(`/barberias/${barberiaId}/servicios`);
+  return servicios.filter((s) => s.activo !== false);
 }
 
-function ocultarEstado() {
-  estado.classList.add("d-none");
+async function calificacionDe(barberiaId) {
+  try {
+    const resenas = await pedir(`/barberias/${barberiaId}/resenas`);
+    const cantidad = resenas.length;
+    const promedio = cantidad
+      ? resenas.reduce((total, r) => total + r.calificacion, 0) / cantidad
+      : 0;
+
+    return { cantidad, promedio };
+  } catch (e) {
+    return null;
+  }
 }
 
 // ================== FILTROS ==================
@@ -49,711 +49,229 @@ async function cargarFiltros() {
     ]);
 
     zonas.forEach((z) => {
-      selZona.insertAdjacentHTML(
-        "beforeend",
-        `<option value="${z.idZona}">
-          ${esc(z.nombre)}
-        </option>`
-      );
+      selZona.add(new Option(z.nombre, z.idZona));
     });
 
     servicios.forEach((s) => {
-      selServicio.insertAdjacentHTML(
-        "beforeend",
-        `<option value="${s.idServicio}">
-          ${esc(s.nombre)}
-        </option>`
-      );
+      selServicio.add(new Option(s.nombre, s.idServicio));
     });
-
   } catch (e) {
     console.error(e);
   }
 }
 
-// ================== TARJETA DE BARBERÍA REAL ==================
+// ================== TARJETAS ==================
 
-function tarjetaHTML(b) {
-
-  const fondo = b.fotoUrl
-    ? `style="background-image:url('${esc(b.fotoUrl)}')"`
-    : "";
-
-  const clase = b.fotoUrl
-    ? "has-img"
-    : "p" + ((b.idBarberia % 4) + 1);
+function fotoHTML(b, contenido = "") {
+  const clase = b.fotoUrl ? "has-img" : "p" + ((b.idBarberia % 4) + 1);
 
   return `
-    <div class="col-md-6 col-lg-4">
-
-      <div class="barber-card h-100"
-           data-id="${b.idBarberia}">
-
-        <div class="barber-photo ${clase}" ${fondo}>
-
-          <span>
-            ${esc(b.nombre)}
-          </span>
-
-        </div>
-
-        <div class="barber-body">
-
-          <div class="rating mb-1"
-               data-rating>
-
-            <i class="bi bi-star-fill"></i>
-
-            <span class="text-secondary">
-              Sin reseñas
-            </span>
-
-          </div>
-
-          <div class="info mb-1">
-
-            <i class="bi bi-geo-alt"></i>
-
-            ${esc(b.zona || "")}
-
-            ${
-              b.direccion
-                ? " · " + esc(b.direccion)
-                : ""
-            }
-
-          </div>
-
-          ${
-            b.horarioAtencion
-              ? `
-                <div class="info mb-1">
-                  <i class="bi bi-clock"></i>
-                  ${esc(b.horarioAtencion)}
-                </div>
-              `
-              : ""
-          }
-
-          ${
-            b.telefono
-              ? `
-                <div class="info mb-2">
-                  <i class="bi bi-telephone"></i>
-                  ${esc(b.telefono)}
-                </div>
-              `
-              : ""
-          }
-
-          ${
-            b.descripcion
-              ? `
-                <p class="small text-secondary mb-2">
-                  ${esc(b.descripcion)}
-                </p>
-              `
-              : ""
-          }
-
-          <div data-servicios class="mt-2">
-
-            <span class="sin-datos">
-              Cargando servicios…
-            </span>
-
-          </div>
-
-        </div>
-
-      </div>
-
+    <div class="barber-photo ${clase}">
+      <span>${esc(b.nombre)}</span>
+      ${contenido}
     </div>
   `;
 }
 
-// ================== BARBERÍAS ADICIONALES ==================
-
-function barberiasAdicionalesHTML() {
-
-  return `
-
-    <!-- URBAN CUTS -->
-    <div class="col-md-6 col-lg-4">
-
-      <div class="barber-card h-100">
-
-        <div
-          class="barber-photo has-img"
-          style="
-            background-image:
-            url('assets/images/urban-cuts.png');
-          "
-        >
-
-          <span>
-            Urban Cuts
-          </span>
-
-        </div>
-
-        <div class="barber-body">
-
-          <div class="rating mb-2">
-
-            <i class="bi bi-star-fill"></i>
-
-            4.7
-
-            <span class="text-secondary">
-              (64 reseñas)
-            </span>
-
-          </div>
-
-          <div class="info mb-2">
-
-            <i class="bi bi-geo-alt"></i>
-
-            San Isidro, Lima
-
-          </div>
-
-          <p class="small text-secondary mb-2">
-
-            Barbería moderna especializada
-            en cortes urbanos, fade y barba.
-
-          </p>
-
-          <div class="servicio-row">
-
-            <span>
-              Fade
-            </span>
-
-            <span class="precio">
-              S/ 35.00
-            </span>
-
-          </div>
-
-          <div class="servicio-row">
-
-            <span>
-              Barba
-            </span>
-
-            <span class="precio">
-              S/ 25.00
-            </span>
-
-          </div>
-
-        </div>
-
-      </div>
-
-    </div>
-
-
-    <!-- LEGENDARY BARBERS -->
-    <div class="col-md-6 col-lg-4">
-
-      <div class="barber-card h-100">
-
-        <div
-          class="barber-photo has-img"
-          style="
-            background-image:
-            url('assets/images/legendary-barbers.png');
-          "
-        >
-
-          <span>
-            Legendary Barbers
-          </span>
-
-        </div>
-
-        <div class="barber-body">
-
-          <div class="rating mb-2">
-
-            <i class="bi bi-star-fill"></i>
-
-            4.8
-
-            <span class="text-secondary">
-              (86 reseñas)
-            </span>
-
-          </div>
-
-          <div class="info mb-2">
-
-            <i class="bi bi-geo-alt"></i>
-
-            Santiago de Surco, Lima
-
-          </div>
-
-          <p class="small text-secondary mb-2">
-
-            Barbería premium especializada
-            en cortes clásicos y modernos.
-
-          </p>
-
-          <div class="servicio-row">
-
-            <span>
-              Corte clásico
-            </span>
-
-            <span class="precio">
-              S/ 30.00
-            </span>
-
-          </div>
-
-          <div class="servicio-row">
-
-            <span>
-              Fade
-            </span>
-
-            <span class="precio">
-              S/ 40.00
-            </span>
-
-          </div>
-
-        </div>
-
-      </div>
-
-    </div>
-
-
-    <!-- ÉLITE BARBERÍA -->
-    <div class="col-md-6 col-lg-4">
-
-      <div class="barber-card h-100">
-
-        <div
-          class="barber-photo has-img"
-          style="
-            background-image:
-            url('assets/images/elite-barberia.png');
-          "
-        >
-
-          <span>
-            Élite Barbería
-          </span>
-
-        </div>
-
-        <div class="barber-body">
-
-          <div class="rating mb-2">
-
-            <i class="bi bi-star-fill"></i>
-
-            4.9
-
-            <span class="text-secondary">
-              (92 reseñas)
-            </span>
-
-          </div>
-
-          <div class="info mb-2">
-
-            <i class="bi bi-geo-alt"></i>
-
-            La Molina, Lima
-
-          </div>
-
-          <p class="small text-secondary mb-2">
-
-            Servicio premium de barbería
-            y cuidado masculino.
-
-          </p>
-
-          <div class="servicio-row">
-
-            <span>
-              Corte moderno
-            </span>
-
-            <span class="precio">
-              S/ 40.00
-            </span>
-
-          </div>
-
-          <div class="servicio-row">
-
-            <span>
-              Barba
-            </span>
-
-            <span class="precio">
-              S/ 30.00
-            </span>
-
-          </div>
-
-        </div>
-
-      </div>
-
-    </div>
-
-
-    <!-- CLASSIC BARBER HOUSE -->
-    <div class="col-md-6 col-lg-4">
-
-      <div class="barber-card h-100">
-
-        <div
-          class="barber-photo has-img"
-          style="
-            background-image:
-            url('assets/images/barber-club.png');
-          "
-        >
-
-          <span>
-            Classic Barber House
-          </span>
-
-        </div>
-
-        <div class="barber-body">
-
-          <div class="rating mb-2">
-
-            <i class="bi bi-star-fill"></i>
-
-            4.6
-
-            <span class="text-secondary">
-              (55 reseñas)
-            </span>
-
-          </div>
-
-          <div class="info mb-2">
-
-            <i class="bi bi-geo-alt"></i>
-
-            Miraflores, Lima
-
-          </div>
-
-          <p class="small text-secondary mb-2">
-
-            Especialistas en estilos clásicos,
-            barba y cuidado masculino.
-
-          </p>
-
-          <div class="servicio-row">
-
-            <span>
-              Corte clásico
-            </span>
-
-            <span class="precio">
-              S/ 28.00
-            </span>
-
-          </div>
-
-          <div class="servicio-row">
-
-            <span>
-              Barba
-            </span>
-
-            <span class="precio">
-              S/ 22.00
-            </span>
-
-          </div>
-
-        </div>
-
-      </div>
-
-    </div>
-
-  `;
+function aplicarFoto(card, b) {
+  if (b.fotoUrl) {
+    card.querySelector(".barber-photo").style.backgroundImage =
+      `url(${JSON.stringify(b.fotoUrl)})`;
+  }
 }
 
-// ================== COMPLETAR TARJETA REAL ==================
+function calificacionHTML(calificacion) {
+  let texto = '<span class="text-secondary">Sin reseñas</span>';
 
-async function completarTarjeta(b) {
-
-  const card =
-    lista.querySelector(
-      `[data-id="${b.idBarberia}"]`
-    );
-
-  if (!card) return;
-
-  // Servicios y precios
-  try {
-
-    const servicios =
-      await pedir(
-        `/barberias/${b.idBarberia}/servicios`
-      );
-
-    const activos =
-      servicios.filter(
-        (s) => s.activo !== false
-      );
-
-    card.querySelector(
-      "[data-servicios]"
-    ).innerHTML = activos.length
-
-      ? activos
-          .map(
-            (s) => `
-
-              <div class="servicio-row">
-
-                <span>
-                  ${esc(s.servicio)}
-                </span>
-
-                <span class="precio">
-                  S/ ${Number(s.precio).toFixed(2)}
-                </span>
-
-              </div>
-
-            `
-          )
-          .join("")
-
-      : `
-          <span class="sin-datos">
-            Aún sin servicios registrados
-          </span>
-        `;
-
-  } catch (e) {
-
-    card.querySelector(
-      "[data-servicios]"
-    ).innerHTML = `
-
-      <span class="sin-datos">
-        No se pudieron cargar los servicios
-      </span>
-
-    `;
+  if (!calificacion) {
+    texto = '<span class="text-secondary">No se pudieron cargar las reseñas</span>';
+  } else if (calificacion.cantidad) {
+    const { promedio, cantidad } = calificacion;
+    texto = `${promedio.toFixed(1)}
+      <span class="text-secondary">(${cantidad} ${cantidad === 1 ? "reseña" : "reseñas"})</span>`;
   }
 
-  // Calificación promedio
+  return `<i class="bi bi-star-fill"></i> ${texto}`;
+}
+
+function tarjetaHTML(b) {
+  return `
+    <div class="col-md-6 col-lg-4">
+      <div class="barber-card h-100" data-id="${b.idBarberia}">
+        ${fotoHTML(b)}
+        <div class="barber-body">
+          <div class="rating mb-1" data-rating>
+            <i class="bi bi-star-fill"></i>
+            <span class="text-secondary">Cargando reseñas…</span>
+          </div>
+          <div class="info mb-1">
+            <i class="bi bi-geo-alt"></i>
+            ${esc(b.zona)}${b.direccion ? " · " + esc(b.direccion) : ""}
+          </div>
+          ${b.horarioAtencion ? `
+            <div class="info mb-1">
+              <i class="bi bi-clock"></i> ${esc(b.horarioAtencion)}
+            </div>
+          ` : ""}
+          ${b.telefono ? `
+            <div class="info mb-2">
+              <i class="bi bi-telephone"></i> ${esc(b.telefono)}
+            </div>
+          ` : ""}
+          ${b.descripcion ? `<p class="small text-secondary mb-2">${esc(b.descripcion)}</p>` : ""}
+          <div data-servicios class="mt-2">
+            <span class="sin-datos">Cargando servicios…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function pintarPrecios(card, barberiaId) {
+  const contenido = card.querySelector("[data-servicios]");
+
   try {
-
-    const resenas =
-      await pedir(
-        `/barberias/${b.idBarberia}/resenas`
-      );
-
-    if (resenas.length) {
-
-      const prom =
-        resenas.reduce(
-          (t, r) =>
-            t + r.calificacion,
-          0
-        ) / resenas.length;
-
-      card.querySelector(
-        "[data-rating]"
-      ).innerHTML = `
-
-        <i class="bi bi-star-fill"></i>
-
-        ${prom.toFixed(1)}
-
-        <span class="text-secondary">
-
-          (${resenas.length}
-          ${
-            resenas.length === 1
-              ? " reseña"
-              : " reseñas"
-          })
-
-        </span>
-
-      `;
-    }
-
+    const servicios = await serviciosDe(barberiaId);
+    contenido.innerHTML = servicios.length
+      ? servicios.map((s) => `
+          <div class="servicio-row">
+            <span>${esc(s.servicio)}</span>
+            <span class="precio">S/ ${Number(s.precio).toFixed(2)}</span>
+          </div>
+        `).join("")
+      : '<span class="sin-datos">Aún sin servicios registrados</span>';
   } catch (e) {
-
-    // Si falla, se mantiene "Sin reseñas"
-
+    contenido.innerHTML = '<span class="sin-datos">No se pudieron cargar los servicios</span>';
   }
 }
 
 // ================== LISTADO ==================
 
 async function cargarBarberias() {
+  const busqueda = ++ultimaBusqueda;
+  const params = new URLSearchParams();
 
-  const params =
-    new URLSearchParams();
+  if (selZona.value) params.set("zonaId", selZona.value);
+  if (selServicio.value) params.set("servicioId", selServicio.value);
 
-  if (selZona.value) {
-    params.set(
-      "zonaId",
-      selZona.value
-    );
-  }
-
-  if (selServicio.value) {
-    params.set(
-      "servicioId",
-      selServicio.value
-    );
-  }
-
-  const query =
-    params.toString()
-      ? "?" + params.toString()
-      : "";
-
-  // Detectamos si hay filtros
-  const hayFiltros =
-    Boolean(
-      selZona.value ||
-      selServicio.value
-    );
+  const query = params.toString();
 
   lista.innerHTML = "";
-
-  contador.textContent =
-    "Cargando…";
-
-  ocultarEstado();
+  contador.textContent = "Cargando…";
+  estado.classList.add("d-none");
+  estado.classList.remove("error");
 
   try {
+    const barberias = await pedir("/barberias" + (query ? "?" + query : ""));
+    if (busqueda !== ultimaBusqueda) return;
 
-    const barberias =
-      await pedir(
-        "/barberias" + query
-      );
+    const total = barberias.length;
+    contador.textContent = total + (total === 1 ? " barbería encontrada" : " barberías encontradas");
 
-    // Si NO hay filtros:
-    // agregamos las 4 barberías adicionales
-    const adicionales =
-      hayFiltros
-        ? ""
-        : barberiasAdicionalesHTML();
-
-    const cantidadAdicionales =
-      hayFiltros
-        ? 0
-        : 4;
-
-    const total =
-      barberias.length +
-      cantidadAdicionales;
-
-    // Si no hay ningún resultado
-    if (total === 0) {
-
-      contador.textContent =
-        "0 barberías encontradas";
-
-      mostrarEstado(
-        "No hay barberías que coincidan con tu búsqueda."
-      );
-
+    if (!total) {
+      estado.textContent = "No hay barberías que coincidan con tu búsqueda.";
+      estado.classList.remove("d-none");
       return;
     }
 
-    // Contador correcto
-    contador.textContent =
-      total +
-      (
-        total === 1
-          ? " barbería encontrada"
-          : " barberías encontradas"
-      );
+    lista.innerHTML = barberias.map(tarjetaHTML).join("");
 
-    // Primero las del backend
-    lista.innerHTML =
-      barberias
-        .map(tarjetaHTML)
-        .join("");
-
-    // Después agregamos las adicionales
-    lista.insertAdjacentHTML(
-      "beforeend",
-      adicionales
-    );
-
-    // Completar datos de las reales
-    barberias.forEach(
-      completarTarjeta
-    );
-
+    barberias.forEach((b) => {
+      const card = lista.querySelector(`[data-id="${b.idBarberia}"]`);
+      aplicarFoto(card, b);
+      pintarPrecios(card, b.idBarberia);
+      calificacionDe(b.idBarberia).then((calificacion) => {
+        card.querySelector("[data-rating]").innerHTML = calificacionHTML(calificacion);
+      });
+    });
   } catch (e) {
+    if (busqueda !== ultimaBusqueda) return;
 
     console.error(e);
-
     contador.textContent = "";
-
-    mostrarEstado(
-      "No se pudo conectar con el servidor. " +
-      "Verifica que el backend esté corriendo en " +
-      API_URL,
-      true
-    );
+    estado.textContent = "No se pudo cargar el catálogo. Verifica que el backend esté corriendo en " + AUTH_API;
+    estado.classList.add("error");
+    estado.classList.remove("d-none");
   }
 }
 
-// ================== EVENTOS ==================
+// ================== DESTACADAS ==================
 
-document
-  .getElementById("filtrosForm")
-  .addEventListener(
-    "submit",
-    (e) => {
+function destacadaHTML({ barberia: b, calificacion }) {
+  return `
+    <div class="col-md-6 col-lg-3">
+      <div class="barber-card" data-id="${b.idBarberia}">
+        ${fotoHTML(b, '<div class="fav"><i class="bi bi-heart"></i></div>')}
+        <div class="barber-body">
+          <div class="rating mb-1">${calificacionHTML(calificacion)}</div>
+          <div class="location mb-2"><i class="bi bi-geo-alt"></i> ${esc(b.zona)}</div>
+          <div class="d-flex flex-wrap gap-2" data-servicios></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
 
-      e.preventDefault();
+async function completarDestacada(b) {
+  const card = destacadas.querySelector(`[data-id="${b.idBarberia}"]`);
+  aplicarFoto(card, b);
+  const etiquetas = card.querySelector("[data-servicios]");
 
-      cargarBarberias();
+  try {
+    const servicios = await serviciosDe(b.idBarberia);
+    etiquetas.innerHTML = servicios.slice(0, 3).map((s) =>
+      `<span class="badge-tag">${esc(s.servicio)}</span>`
+    ).join("");
+  } catch (e) {
+    etiquetas.textContent = "No se pudieron cargar los servicios";
+  }
+}
+
+async function cargarDestacadas() {
+  const mensaje = destacadas.querySelector("[role=status]");
+
+  try {
+    const barberias = await pedir("/barberias");
+    if (!barberias.length) {
+      mensaje.textContent = "Aún no hay barberías registradas.";
+      return;
     }
-  );
 
-document
-  .getElementById("limpiarFiltros")
-  .addEventListener(
-    "click",
-    () => {
+    const valoradas = await Promise.all(barberias.map(async (barberia) => ({
+      barberia,
+      calificacion: await calificacionDe(barberia.idBarberia),
+    })));
 
-      selZona.value = "";
-      selServicio.value = "";
+    const primeras = valoradas.sort((a, b) =>
+      (b.calificacion?.promedio ?? 0) - (a.calificacion?.promedio ?? 0)
+      || (b.calificacion?.cantidad ?? 0) - (a.calificacion?.cantidad ?? 0)
+    ).slice(0, 4);
 
-      cargarBarberias();
-    }
-  );
+    destacadas.innerHTML = primeras.map(destacadaHTML).join("");
+    primeras.forEach(({ barberia }) => completarDestacada(barberia));
+  } catch (e) {
+    console.error(e);
+    mensaje.textContent = "No se pudieron cargar las barberías.";
+  }
+}
 
 // ================== INICIO ==================
 
-cargarFiltros();
-cargarBarberias();
+if (lista) {
+  document.getElementById("filtrosForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    cargarBarberias();
+  });
+
+  document.getElementById("limpiarFiltros").addEventListener("click", () => {
+    selZona.value = "";
+    selServicio.value = "";
+    cargarBarberias();
+  });
+
+  cargarFiltros();
+  cargarBarberias();
+}
+
+if (destacadas) cargarDestacadas();
